@@ -11,6 +11,48 @@ const stars = Array.from({ length: 54 }, (_, index) => ({
   pulse: index % 7 === 0,
 }));
 const contacts = CELESTIAL.filter((body) => body.kind !== "belt");
+const CONTACT_LABELS = ["orpheus", "anomaly"] as const;
+const LABEL_FONT_SIZE = 10;
+const LABEL_HALF_HEIGHT = 7;
+const LABEL_GAP = 6;
+
+function layoutContactLabels(zoom: number) {
+  const labels = CONTACT_LABELS.map((id) => {
+    const body = contacts.find((contact) => contact.id === id)!;
+    const angle = body.angle * Math.PI / 180;
+    const markerRadius = Math.min(Math.sqrt(body.au) * 20 + 14, 260) * zoom;
+    const halfWidth = body.name.length * LABEL_FONT_SIZE * .3;
+    const radialTextExtent = halfWidth * Math.abs(Math.cos(angle)) + LABEL_HALF_HEIGHT * Math.abs(Math.sin(angle));
+    const markerClearance = (body.size + 7) * zoom;
+    const safeRadius = 260 - Math.hypot(halfWidth, LABEL_HALF_HEIGHT) - 5;
+    const radius = Math.max(0, Math.min(markerRadius - radialTextExtent - markerClearance - LABEL_GAP, safeRadius));
+
+    return { body, angle, radius, halfWidth, halfHeight: LABEL_HALF_HEIGHT };
+  });
+
+  const [orpheus, anomaly] = labels;
+  const orpheusX = 300 + Math.cos(orpheus.angle) * orpheus.radius;
+  const orpheusY = 300 + Math.sin(orpheus.angle) * orpheus.radius;
+  const anomalyX = 300 + Math.cos(anomaly.angle) * anomaly.radius;
+  const anomalyY = 300 + Math.sin(anomaly.angle) * anomaly.radius;
+  const horizontalGap = Math.max(
+    anomalyX - anomaly.halfWidth - (orpheusX + orpheus.halfWidth),
+    orpheusX - orpheus.halfWidth - (anomalyX + anomaly.halfWidth),
+  );
+  const verticalGap = anomalyY - anomaly.halfHeight - (orpheusY + orpheus.halfHeight);
+
+  // Keep the nearby pair vertically separated by moving the lower label inward along its own orbital ray.
+  if (horizontalGap < LABEL_GAP && verticalGap < LABEL_GAP && Math.sin(anomaly.angle) < 0) {
+    const targetY = orpheusY + orpheus.halfHeight + LABEL_GAP + anomaly.halfHeight;
+    anomaly.radius = Math.max(0, Math.min(anomaly.radius, (targetY - 300) / Math.sin(anomaly.angle)));
+  }
+
+  return labels.map(({ body, angle, radius }) => ({
+    body,
+    x: 300 + Math.cos(angle) * radius,
+    y: 300 + Math.sin(angle) * radius,
+  }));
+}
 
 export function RadarScope() {
   const radarClipId = `radar-clip-${useId().replace(/:/g, "")}`;
@@ -26,6 +68,7 @@ export function RadarScope() {
 
   const craft = position(contacts.find((body) => body.id === "orpheus")!);
   const anomaly = position(contacts.find((body) => body.id === "anomaly")!);
+  const contactLabels = layoutContactLabels(zoom);
   const details = [
     { label: "DISTANCE", value: `${selected.au.toFixed(2)} AU` },
     { label: "RA / DEC", value: `${(12 + Math.abs(selected.angle / 15)).toFixed(2)}h / ${(-28.9 + selected.angle / 90).toFixed(1)}°` },
@@ -79,11 +122,15 @@ export function RadarScope() {
                   }}>
                     <circle cx={x} cy={y} r={active ? body.size + 7 : body.size + 3} fill={body.color} opacity={active ? .2 : .08} className={body.kind === "anomaly" ? "pulse-soft" : undefined}/>
                     <circle cx={x} cy={y} r={Math.max(body.size, 2)} fill={body.color} stroke={active ? "white" : "none"}/>
-                    <text x={x + 8} y={y - 8} fill={active ? "white" : "#91a4b8"} fontSize="10" fontFamily="monospace">{body.name}</text>
+                    {body.id !== "orpheus" && body.id !== "anomaly" && <text x={x + 8} y={y - 8} fill={active ? "white" : "#91a4b8"} fontSize="10" fontFamily="monospace">{body.name}</text>}
                   </g>
                 );
               })}
             </g>
+
+            {contactLabels.map(({ body, x, y }) => (
+              <text key={`label-${body.id}`} x={x} y={y} textAnchor="middle" dominantBaseline="middle" fill={selected.id === body.id ? "white" : "#91a4b8"} fontSize={LABEL_FONT_SIZE} fontFamily="monospace">{body.name}</text>
+            ))}
 
             <text x="304" y="54" fill="#6d8195" fontSize="8" fontFamily="monospace">151 AU</text>
           </g>
